@@ -17,6 +17,19 @@ defmodule Utils.HttpClient.HTTPoisonHelper do
     |> add_follow_redirect_option(options[:follow_redirect])
     |> add_insecure_option(options[:insecure])
     |> add_params_option(options[:params])
+    |> add_max_body_length_option(options[:max_body_length])
+  end
+
+  # Caps the buffered response body. Igra backport note: upstream passes `max_body_size` to
+  # hackney 4, which aborts with `{:error, :body_too_large}`. On HTTPoison 2.x / hackney 1.x
+  # that option does not exist; HTTPoison's own `:max_body_length` is the working cap there.
+  # hackney 1.x stops reading at the limit and returns the body received so far (it may be a
+  # chunk longer than the limit) instead of an error, so memory stays bounded but callers
+  # must not trust a body of that size to be complete.
+  defp add_max_body_length_option(options, nil), do: options
+
+  defp add_max_body_length_option(options, max_body_length) do
+    Keyword.put(options, :max_body_length, max_body_length)
   end
 
   defp add_recv_timeout_option(options, nil), do: options
