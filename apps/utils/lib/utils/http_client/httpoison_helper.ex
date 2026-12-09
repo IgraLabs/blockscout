@@ -21,20 +21,30 @@ defmodule Utils.HttpClient.HTTPoisonHelper do
     |> add_hostname_option(options[:hostname], options[:insecure])
   end
 
-  # Set by `Utils.HttpClient.SafeFetch` when the URL host is a validated IP literal: hackney
-  # sends `server_name_indication` as SNI and verifies the certificate against it, without the
-  # trailing dot of a fully qualified name, as hackney itself does for a hostname. The request
-  # is kept on HTTP/1.1 because over HTTP/2 hackney drops the `Host` header and builds
-  # `:authority` from the connection host, i.e. from the IP literal. With `:ssl` set, HTTPoison
-  # merges hackney's `verify_peer` defaults into the ssl options before hackney sees the
-  # `:insecure` flag, so an insecure request has to disable verification here.
+  # Set by `Utils.HttpClient.SafeFetch` when the URL host is a validated IP literal.
+  #
+  # Igra backport (hackney 1.x): upstream sets only `server_name_indication`, which is enough on
+  # hackney 4. hackney 1.x merges user ssl options over its own defaults, and those defaults
+  # check the certificate against the host it connects to, i.e. the pinned IP literal, so every
+  # HTTPS request would fail the hostname check. Using hackney's own
+  # `:hackney_ssl.check_hostname_opts/1` for the original hostname gives the verification hackney
+  # would apply to that name without pinning: verify_peer, its CA bundle, the hostname
+  # verify_fun and SNI. Drop this adaptation together with hackney 1.x (upstream v12.0.2+).
+  #
+  # The request is kept on HTTP/1.1 (hackney 4 option; hackney 1.x speaks only HTTP/1.1 and
+  # ignores it). An insecure request disables verification here, as upstream does.
   defp add_hostname_option(options, nil, _insecure), do: options
 
   defp add_hostname_option(options, hostname, insecure) do
-    sni = [server_name_indication: hostname |> String.trim_trailing(".") |> String.to_charlist()]
+    host = hostname |> String.trim_trailing(".") |> String.to_charlist()
+
+    ssl =
+      if insecure == true,
+        do: [server_name_indication: host, verify: :verify_none],
+        else: :hackney_ssl.check_hostname_opts(host)
 
     options
-    |> Keyword.put(:ssl, if(insecure == true, do: sni ++ [verify: :verify_none], else: sni))
+    |> Keyword.put(:ssl, ssl)
     |> Keyword.put(:hackney, [{:protocols, [:http1]} | options[:hackney] || []])
   end
 

@@ -29,10 +29,17 @@ defmodule Utils.HttpClient.HTTPoisonHelperTest do
       assert opts[:recv_timeout] == 1_000
     end
 
-    test "forwards hostname as the SNI ssl option" do
+    # Igra backport (hackney 1.x): hackney checks the certificate against the host it connects
+    # to, which SafeFetch has replaced with the validated IP literal. The ssl options must
+    # therefore carry hackney's full verification for the original hostname, not just SNI.
+    test "verifies the certificate against the hostname, not the pinned IP" do
       opts = HTTPoisonHelper.request_opts(hostname: "example.com")
+      ssl = opts[:ssl]
 
-      assert opts[:ssl] == [server_name_indication: ~c"example.com"]
+      assert Keyword.fetch!(ssl, :server_name_indication) == ~c"example.com"
+      assert Keyword.fetch!(ssl, :verify) == :verify_peer
+      assert {_fun, [check_hostname: ~c"example.com"]} = Keyword.fetch!(ssl, :verify_fun)
+      assert Keyword.has_key?(ssl, :cacerts)
     end
 
     test "restricts a request with a hostname to HTTP/1.1" do
@@ -41,7 +48,8 @@ defmodule Utils.HttpClient.HTTPoisonHelperTest do
       opts = HTTPoisonHelper.request_opts(hostname: "example.com", max_body_length: 1024)
 
       assert Keyword.fetch!(opts[:hackney], :protocols) == [:http1]
-      assert Keyword.fetch!(opts[:hackney], :max_body_size) == 1024
+      # Igra backport: the body cap is HTTPoison 2.x's own option (see the tests above).
+      assert opts[:max_body_length] == 1024
     end
 
     test "keeps certificate verification disabled for an insecure request with a hostname" do
@@ -56,7 +64,8 @@ defmodule Utils.HttpClient.HTTPoisonHelperTest do
     test "trims the trailing dot of the hostname for SNI" do
       opts = HTTPoisonHelper.request_opts(hostname: "example.com.")
 
-      assert opts[:ssl] == [server_name_indication: ~c"example.com"]
+      assert Keyword.fetch!(opts[:ssl], :server_name_indication) == ~c"example.com"
+      assert {_fun, [check_hostname: ~c"example.com"]} = Keyword.fetch!(opts[:ssl], :verify_fun)
     end
   end
 end
