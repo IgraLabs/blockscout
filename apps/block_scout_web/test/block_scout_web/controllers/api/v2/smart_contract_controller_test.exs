@@ -1663,7 +1663,7 @@ defmodule BlockScoutWeb.API.V2.SmartContractControllerTest do
         assert %{"is_verified_via_verifier_alliance" => false} = response
         assert %{"is_fully_verified" => true} = response
 
-        smart_contract = Utils.JSON.decode!(eth_bytecode_response)["ethBytecodeDbSources"] |> List.first()
+        smart_contract = Jason.decode!(eth_bytecode_response)["ethBytecodeDbSources"] |> List.first()
         assert response["name"] == smart_contract["contractName"]
         assert response["compiler_version"] == smart_contract["compilerVersion"]
         assert response["file_path"] == smart_contract["fileName"]
